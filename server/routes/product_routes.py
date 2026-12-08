@@ -37,7 +37,8 @@ def get_products():
         min_rating = request.args.get("min_rating", type=float)
         in_stock_only = request.args.get("in_stock_only", "false").lower() == "true"
         search_query = request.args.get("search")
-        limit = request.args.get("limit", 50, type=int)
+        limit = request.args.get("limit", 50, type=int) or 50
+        limit = max(1, min(limit, 100))
 
         if not search_query:
             products = Product.search_by_filters(
@@ -112,6 +113,11 @@ def search_products():
         query = data["query"]
         filters = data.get("filters", {})
         limit = data.get("limit", 20)
+        if not isinstance(limit, int) or isinstance(limit, bool):
+            return jsonify({"success": False, "message": "limit must be an integer."}), 400
+        limit = max(1, min(limit, 100))
+        if not isinstance(filters, dict):
+            return jsonify({"success": False, "message": "filters must be an object."}), 400
 
         products = product_service.search_products(query, filters, limit)
 
@@ -134,7 +140,8 @@ def get_recommendations():
     """Get product recommendations"""
     try:
         product_id = request.args.get("product_id")
-        limit = request.args.get("limit", 6, type=int)
+        limit = request.args.get("limit", 6, type=int) or 6
+        limit = max(1, min(limit, 20))
 
         user_preferences = None
         try:
