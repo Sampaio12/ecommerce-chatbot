@@ -333,6 +333,11 @@ class ChatService:
             - Never ask for, infer, or pass a user_id to tools; the server binds identity from the verified token.
             """
 
+            if not user_id:
+                system_prompt = system_prompt.replace(
+                    '- When a user wants to add a product to cart, use the add_to_cart tool with the product name or ID',
+                    '- Guest users cannot modify a cart; ask them to sign in before adding products.',
+                )
             agent_input = {"input": f"{system_prompt}\n\nUser: {user_message}"}
             result = agent(agent_input)
             ai_response = (
