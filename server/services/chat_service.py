@@ -412,6 +412,10 @@ class ChatService:
                 "type": ai_msg.message_type,
             }
 
+        except PermissionError:
+            from app import db
+            db.session.rollback()
+            raise
         except Exception as e:
             logger.error(f"Error processing message: {str(e)}")
             error_msg = Message(
