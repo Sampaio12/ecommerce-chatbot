@@ -27,8 +27,10 @@ def create_app(config_name=None):
     if config_name == "production":
         for setting in ("SECRET_KEY", "JWT_SECRET_KEY"):
             value = app.config.get(setting)
-            if not isinstance(value, str) or len(value) < 32:
-                raise RuntimeError(f"{setting} must be configured with at least 32 characters in production.")
+            if not isinstance(value, str) or len(value) < 32 or value.startswith("dev-only-"):
+                raise RuntimeError(f"{setting} must be a unique, strong secret of at least 32 characters in production.")
+        if app.config.get("SECRET_KEY") == app.config.get("JWT_SECRET_KEY"):
+            raise RuntimeError("SECRET_KEY and JWT_SECRET_KEY must be different values.")
         origins = app.config.get("CORS_ORIGINS", ())
         if not origins or "*" in origins:
             raise RuntimeError("FRONTEND_URL must contain an explicit production origin allowlist.")
