@@ -17,7 +17,7 @@ def get_cart(user_id):
     current_user = get_jwt_identity()
     if current_user != user_id:
         return jsonify({"success": False, "message": "Unauthorized"}), 403
-    return jsonify({"success": True, "items": cart_service.get_cart(current_user)}), 200
+    return jsonify(cart_service.get_cart(current_user)), 200
 
 
 @cart_bp.route("/cart/add", methods=["POST"])
