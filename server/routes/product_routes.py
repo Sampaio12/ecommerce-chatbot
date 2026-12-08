@@ -268,7 +268,9 @@ def get_product_stats():
 def create_product():
     """Create a new product (admin only)"""
     try:
-        data = request.get_json()
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({"success": False, "message": "A JSON body is required."}), 400
 
         required_fields = [
             "name",
@@ -303,9 +305,9 @@ def create_product():
 def update_product(product_id):
     """Update a product (admin only)"""
     try:
-        data = request.get_json()
+        data = request.get_json(silent=True)
 
-        if not data:
+        if not isinstance(data, dict) or not data:
             return jsonify(
                 {"success": False, "message": "Update data is required"}
             ), 400
