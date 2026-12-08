@@ -1,4 +1,5 @@
 import logging
+import re
 import uuid
 
 from flask import Blueprint, request, jsonify, current_app
@@ -29,6 +30,10 @@ def _valid_session_id(value):
     try:
         return str(uuid.UUID(value))
     except (ValueError, TypeError, AttributeError):
+        # Accept legacy IDs issued by the previous frontend while rejecting
+        # path separators and arbitrary-length attacker-controlled identifiers.
+        if re.fullmatch(r"[a-z0-9]{16,64}", value):
+            return value
         return None
 
 
