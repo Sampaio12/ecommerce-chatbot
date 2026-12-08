@@ -44,7 +44,7 @@ def create_app(config_name=None):
     CORS(
         app,
         resources={r"/api/*": {"origins": list(app.config["CORS_ORIGINS"])}},
-        supports_credentials=True,
+        supports_credentials=False,
     )
     setup_logging(app)
 
