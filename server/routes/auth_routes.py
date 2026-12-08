@@ -1,150 +1,98 @@
+import logging
+import re
+
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
-import logging
 
 from services.auth_service import AuthService
 
 logger = logging.getLogger(__name__)
 auth_bp = Blueprint("auth", __name__)
+_EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 
 
 @auth_bp.route("/register", methods=["POST"])
 def register():
-    """Register a new user"""
+    """Register a new user with bounded, validated input."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"success": False, "message": "A JSON body is required."}), 400
+
+    name = data.get("name")
+    email = data.get("email")
+    password = data.get("password")
+    if not all(isinstance(value, str) for value in (name, email, password)):
+        return jsonify({"success": False, "message": "Name, email, and password are required."}), 400
+
+    name = name.strip()
+    email = email.strip().lower()
+    if not 2 <= len(name) <= 100:
+        return jsonify({"success": False, "message": "Name must be between 2 and 100 characters."}), 400
+    if len(email) > 120 or not _EMAIL_RE.fullmatch(email):
+        return jsonify({"success": False, "message": "A valid email address is required."}), 400
+    if not 12 <= len(password) <= 128:
+        return jsonify({"success": False, "message": "Password must be between 12 and 128 characters."}), 400
+
     try:
-        data = request.get_json()
-
-        required_fields = ["name", "email", "password"]
-        if not all(field in data for field in required_fields):
-            return jsonify(
-                {"success": False, "message": "Missing required fields"}
-            ), 400
-
-        if len(data["password"]) < 6:
-            return jsonify(
-                {
-                    "success": False,
-                    "message": "Password must be at least 6 characters long",
-                }
-            ), 400
-
-        result = AuthService.register_user(
-            name=data["name"], email=data["email"], password=data["password"]
-        )
-
-        if result["success"]:
-            return jsonify(result), 201
-        else:
-            return jsonify(result), 400
-
-    except Exception as e:
-        logger.error(f"Error in register endpoint: {str(e)}")
+        result = AuthService.register_user(name=name, email=email, password=password)
+        return jsonify(result), 201 if result.get("success") else 400
+    except Exception:
+        logger.exception("Registration endpoint failed")
         return jsonify({"success": False, "message": "Registration failed"}), 500
 
 
 @auth_bp.route("/login", methods=["POST"])
 def login():
-    """Authenticate user and return tokens"""
+    """Authenticate user and return tokens."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"success": False, "message": "A JSON body is required."}), 400
+    email = data.get("email")
+    password = data.get("password")
+    if not isinstance(email, str) or not isinstance(password, str) or not email.strip() or not password:
+        return jsonify({"success": False, "message": "Email and password are required."}), 400
+    if len(email) > 120 or len(password) > 128:
+        return jsonify({"success": False, "message": "Invalid email or password."}), 401
     try:
-        data = request.get_json()
-
-        if not data.get("email") or not data.get("password"):
-            return jsonify(
-                {"success": False, "message": "Email and password are required"}
-            ), 400
-
-        result = AuthService.login_user(email=data["email"], password=data["password"])
-
-        if result["success"]:
-            return jsonify(result), 200
-        else:
-            return jsonify(result), 401
-
-    except Exception as e:
-        logger.error(f"Error in login endpoint: {str(e)}")
+        result = AuthService.login_user(email=email.strip().lower(), password=password)
+        return jsonify(result), 200 if result.get("success") else 401
+    except Exception:
+        logger.exception("Login endpoint failed")
         return jsonify({"success": False, "message": "Login failed"}), 500
 
 
 @auth_bp.route("/refresh", methods=["POST"])
 @jwt_required(refresh=True)
 def refresh():
-    """Refresh access token"""
     try:
-        current_user_id = get_jwt_identity()
-        result = AuthService.refresh_token(current_user_id)
-
-        if result["success"]:
-            return jsonify(result), 200
-        else:
-            return jsonify(result), 401
-
-    except Exception as e:
-        logger.error(f"Error in refresh endpoint: {str(e)}")
+        result = AuthService.refresh_token(get_jwt_identity())
+        return jsonify(result), 200 if result.get("success") else 401
+    except Exception:
+        logger.exception("Refresh endpoint failed")
         return jsonify({"success": False, "message": "Token refresh failed"}), 500
 
 
 @auth_bp.route("/me", methods=["GET"])
 @jwt_required()
 def get_current_user():
-    """Get current user information"""
-    try:
-        current_user_id = get_jwt_identity()
-        user = AuthService.get_user_by_id(current_user_id)
-
-        if user:
-            return jsonify({"success": True, "user": user.to_dict()}), 200
-        else:
-            return jsonify({"success": False, "message": "User not found"}), 404
-
-    except Exception as e:
-        logger.error(f"Error in get_current_user endpoint: {str(e)}")
-        return jsonify(
-            {"success": False, "message": "Failed to get user information"}
-        ), 500
+    user = AuthService.get_user_by_id(get_jwt_identity())
+    if not user or not user.is_active:
+        return jsonify({"success": False, "message": "User not found"}), 404
+    return jsonify({"success": True, "user": user.to_dict()}), 200
 
 
 @auth_bp.route("/preferences", methods=["PUT"])
 @jwt_required()
 def update_preferences():
-    """Update user preferences"""
-    try:
-        current_user_id = get_jwt_identity()
-        data = request.get_json()
-
-        if not data:
-            return jsonify(
-                {"success": False, "message": "Preferences data is required"}
-            ), 400
-
-        result = AuthService.update_user_preferences(current_user_id, data)
-
-        if result["success"]:
-            return jsonify(result), 200
-        else:
-            return jsonify(result), 400
-
-    except Exception as e:
-        logger.error(f"Error in update_preferences endpoint: {str(e)}")
-        return jsonify(
-            {"success": False, "message": "Failed to update preferences"}
-        ), 500
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"success": False, "message": "Preferences data is required."}), 400
+    result = AuthService.update_user_preferences(get_jwt_identity(), data)
+    return jsonify(result), 200 if result.get("success") else 400
 
 
 @auth_bp.route("/deactivate", methods=["POST"])
 @jwt_required()
 def deactivate_account():
-    """Deactivate user account"""
-    try:
-        current_user_id = get_jwt_identity()
-        result = AuthService.deactivate_user(current_user_id)
-
-        if result["success"]:
-            return jsonify(result), 200
-        else:
-            return jsonify(result), 400
-
-    except Exception as e:
-        logger.error(f"Error in deactivate_account endpoint: {str(e)}")
-        return jsonify(
-            {"success": False, "message": "Failed to deactivate account"}
-        ), 500
+    result = AuthService.deactivate_user(get_jwt_identity())
+    return jsonify(result), 200 if result.get("success") else 400

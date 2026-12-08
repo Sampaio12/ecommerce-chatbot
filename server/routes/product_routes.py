@@ -1,5 +1,6 @@
-from flask import Blueprint, request, jsonify
-from flask_jwt_extended import jwt_required, get_jwt_identity, jwt_required
+from flask import Blueprint, request, jsonify, current_app
+from flask_jwt_extended import jwt_required, get_jwt_identity
+from functools import wraps
 import logging
 
 from models.product import Product
@@ -9,6 +10,19 @@ from services.auth_service import AuthService
 logger = logging.getLogger(__name__)
 product_bp = Blueprint("products", __name__)
 product_service = ProductService()
+
+
+def admin_required(view):
+    """Require an authenticated account explicitly allowlisted as an admin."""
+    @wraps(view)
+    @jwt_required()
+    def wrapped(*args, **kwargs):
+        user = AuthService.get_user_by_id(get_jwt_identity())
+        allowed = current_app.config.get("ADMIN_EMAILS", frozenset())
+        if not user or user.email.strip().lower() not in allowed:
+            return jsonify({"success": False, "message": "Administrator access required"}), 403
+        return view(*args, **kwargs)
+    return wrapped
 
 
 @product_bp.route("/", methods=["GET"])
@@ -23,7 +37,8 @@ def get_products():
         min_rating = request.args.get("min_rating", type=float)
         in_stock_only = request.args.get("in_stock_only", "false").lower() == "true"
         search_query = request.args.get("search")
-        limit = request.args.get("limit", 50, type=int)
+        limit = request.args.get("limit", 50, type=int) or 50
+        limit = max(1, min(limit, 100))
 
         if not search_query:
             products = Product.search_by_filters(
@@ -98,6 +113,11 @@ def search_products():
         query = data["query"]
         filters = data.get("filters", {})
         limit = data.get("limit", 20)
+        if not isinstance(limit, int) or isinstance(limit, bool):
+            return jsonify({"success": False, "message": "limit must be an integer."}), 400
+        limit = max(1, min(limit, 100))
+        if not isinstance(filters, dict):
+            return jsonify({"success": False, "message": "filters must be an object."}), 400
 
         products = product_service.search_products(query, filters, limit)
 
@@ -120,7 +140,8 @@ def get_recommendations():
     """Get product recommendations"""
     try:
         product_id = request.args.get("product_id")
-        limit = request.args.get("limit", 6, type=int)
+        limit = request.args.get("limit", 6, type=int) or 6
+        limit = max(1, min(limit, 20))
 
         user_preferences = None
         try:
@@ -243,11 +264,13 @@ def get_product_stats():
 
 
 @product_bp.route("/", methods=["POST"])
-@jwt_required()
+@admin_required
 def create_product():
     """Create a new product (admin only)"""
     try:
-        data = request.get_json()
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({"success": False, "message": "A JSON body is required."}), 400
 
         required_fields = [
             "name",
@@ -278,13 +301,13 @@ def create_product():
 
 
 @product_bp.route("/<product_id>", methods=["PUT"])
-@jwt_required()
+@admin_required
 def update_product(product_id):
     """Update a product (admin only)"""
     try:
-        data = request.get_json()
+        data = request.get_json(silent=True)
 
-        if not data:
+        if not isinstance(data, dict) or not data:
             return jsonify(
                 {"success": False, "message": "Update data is required"}
             ), 400
@@ -308,7 +331,7 @@ def update_product(product_id):
 
 
 @product_bp.route("/<product_id>", methods=["DELETE"])
-@jwt_required()
+@admin_required
 def delete_product(product_id):
     """Delete a product (admin only)"""
     try:

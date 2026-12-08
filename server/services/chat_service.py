@@ -1,6 +1,7 @@
 import json
 import logging
 import uuid
+from collections import OrderedDict
 from typing import Any, Dict, List, Optional
 
 from flask import current_app
@@ -28,7 +29,7 @@ class ChatService:
         self.vector_service = VectorService()
         self.product_service = ProductService()
         self.cart_service = CartService()
-        self.memory_sessions = {}
+        self.memory_sessions = OrderedDict()
         self.initialized = False
 
     def initialize(self):
@@ -54,15 +55,18 @@ class ChatService:
     def get_or_create_memory(self, session_id: str) -> ConversationBufferWindowMemory:
         """Get or create memory for a chat session"""
         if session_id not in self.memory_sessions:
+            if len(self.memory_sessions) >= 500:
+                self.memory_sessions.popitem(last=False)
             self.memory_sessions[session_id] = ConversationBufferWindowMemory(
                 k=10,
                 return_messages=True,
                 memory_key="chat_history",
             )
+        self.memory_sessions.move_to_end(session_id)
         return self.memory_sessions[session_id]
 
-    def create_tools(self) -> List[Tool]:
-        """Create tools for the LangChain agent"""
+    def create_tools(self, user_id: str = None) -> List[Tool]:
+        """Build read tools for everyone and bind cart mutation to the JWT user."""
         tools = [
             Tool(
                 name="search_products",
@@ -84,12 +88,15 @@ class ChatService:
                 description="Get recommendations. Input: product ID (str) or preference description (str).",
                 func=self._get_recommendations_tool,
             ),
-            Tool(
-                name="add_to_cart",
-                description="Add a product to the user's cart. Input: JSON string with keys: product_id (str), quantity (int, optional, default 1).",
-                func=self._add_to_cart_tool,
-            ),
         ]
+        if user_id:
+            tools.append(
+                Tool(
+                    name="add_to_cart",
+                    description="Add a product to the authenticated user's cart. Input: JSON with product_id and quantity only; user identity is provided by the server.",
+                    func=lambda input_json: self._add_to_cart_tool(input_json, user_id),
+                )
+            )
         return tools
 
     def _search_products_tool(self, query: str) -> str:
@@ -215,88 +222,42 @@ class ChatService:
             logger.error(f"Error in get_recommendations_tool: {str(e)}")
             return "Error occurred while getting recommendations."
 
-    def _add_to_cart_tool(self, input_json: str) -> str:
-        """Tool function to add a product to the user's cart"""
+    def _add_to_cart_tool(self, input_json: str, user_id: str) -> str:
+        """Add to the authenticated user's cart; never trust an LLM-supplied user ID."""
         try:
-            # Log the input for debugging
-            logger.info(f"add_to_cart_tool input: {input_json}")
-            
+            if not user_id:
+                return json.dumps({"success": False, "message": "Authentication required."})
             data = json.loads(input_json)
+            if not isinstance(data, dict):
+                return json.dumps({"success": False, "message": "Invalid cart request."})
             product_id = data.get("product_id")
             quantity = data.get("quantity", 1)
-            user_id = data.get("user_id", "guest_user")
+            if not isinstance(product_id, str) or not product_id.strip():
+                return json.dumps({"success": False, "message": "A product_id is required."})
+            if not isinstance(quantity, int) or isinstance(quantity, bool) or not 1 <= quantity <= 100:
+                return json.dumps({"success": False, "message": "Quantity must be an integer from 1 to 100."})
 
-            logger.info(f"Parsed data: product_id={product_id}, quantity={quantity}, user_id={user_id}")
-
-            if not product_id:
-                return json.dumps(
-                    {"message": "Missing product_id for add to cart.", "success": False}
-                )
-
-            # If product_id looks like a product name, try to find the actual product
             if len(product_id) < 32 or " " in product_id:
-                logger.info(f"Searching for product by name: {product_id}")
-                # Search for product by name (case-insensitive)
-                product = Product.query.filter(
-                    Product.name.ilike(f"%{product_id}%")
-                ).first()
-                
-                if product:
-                    logger.info(f"Found product: {product.name} with ID: {product.id}")
-                    product_id = product.id
-                else:
-                    logger.warning(f"Product not found: {product_id}")
-                    return json.dumps(
-                        {
-                            "message": f"Product '{product_id}' not found.",
-                            "success": False,
-                        }
-                    )
+                product = Product.query.filter(Product.name.ilike(f"%{product_id.strip()}%")).first()
+                if not product:
+                    return json.dumps({"success": False, "message": "Product not found."})
+                product_id = product.id
 
-            # Add to cart using the cart service
-            logger.info(f"Adding to cart: user_id={user_id}, product_id={product_id}, quantity={quantity}")
             result = self.cart_service.add_to_cart(user_id, product_id, quantity)
-            logger.info(f"Cart service result: {result}")
-            
-            # Check if the cart service returned an error
-            if not result.get("success", True):
+            if not result.get("success"):
                 return json.dumps(result)
-            
-            # Get product details for response
             product = Product.query.get(product_id)
-            if not product:
-                return json.dumps(
-                    {
-                        "message": f"Product with ID {product_id} not found.",
-                        "success": False,
-                    }
-                )
-
-            success_response = {
-                "message": f"Added {quantity} x {product.name} to your cart.",
+            return json.dumps({
                 "success": True,
-                "product": {
-                    "id": product.id,
-                    "name": product.name,
-                    "price": product.price,
-                },
+                "message": f"Added {quantity} x {product.name} to your cart.",
+                "product": {"id": product.id, "name": product.name, "price": product.price},
                 "quantity": quantity,
-            }
-            
-            logger.info(f"Returning success response: {success_response}")
-            return json.dumps(success_response)
-            
-        except json.JSONDecodeError as e:
-            logger.error(f"JSON decode error in add_to_cart_tool: {str(e)}")
-            logger.error(f"Input that caused error: {repr(input_json)}")
-            return json.dumps(
-                {"message": "Invalid JSON format in request.", "success": False}
-            )
-        except Exception as e:
-            logger.error(f"Error in add_to_cart_tool: {str(e)}")
-            return json.dumps(
-                {"message": "Error occurred while adding to cart.", "success": False}
-            )
+            })
+        except (json.JSONDecodeError, TypeError, ValueError):
+            return json.dumps({"success": False, "message": "Invalid cart request."})
+        except Exception:
+            logger.exception("Error in authenticated add_to_cart tool")
+            return json.dumps({"success": False, "message": "Could not add product to cart."})
 
     def _extract_product_names_from_text(self, text: str) -> list:
         """Extract product names from the message text by matching against all product names in the database."""
@@ -316,6 +277,8 @@ class ChatService:
 
         try:
             chat_session = ChatSession.query.get(session_id)
+            if chat_session and chat_session.user_id != user_id:
+                raise PermissionError("Chat session does not belong to the authenticated user.")
             if not chat_session:
                 chat_session = ChatSession(id=session_id, user_id=user_id)
                 from app import db
@@ -342,7 +305,7 @@ class ChatService:
                     elif isinstance(msg, str):
                         chat_history.append(msg)
 
-            tools = self.create_tools()
+            tools = self.create_tools(user_id=user_id)
             agent = initialize_agent(
                 tools=tools,
                 llm=self.llm,
@@ -370,9 +333,15 @@ class ChatService:
             - filter_products: Filter products. Input: JSON string with keys: category, subcategory, brand, min_price, max_price, min_rating, in_stock_only, features (list), search_query, limit.
             - get_product_details: Get product details. Input: product ID (str).
             - get_recommendations: Get recommendations. Input: product ID (str) or preference description (str).
-            - add_to_cart: Add a product to the user's cart. Input: JSON string with keys: product_id (str or product name), quantity (int, optional, default 1).
+            - add_to_cart: Add a product to the authenticated user's cart. Available only when the request has a valid authenticated user.
+            - Never ask for, infer, or pass a user_id to tools; the server binds identity from the verified token.
             """
 
+            if not user_id:
+                system_prompt = system_prompt.replace(
+                    '- When a user wants to add a product to cart, use the add_to_cart tool with the product name or ID',
+                    '- Guest users cannot modify a cart; ask them to sign in before adding products.',
+                )
             agent_input = {"input": f"{system_prompt}\n\nUser: {user_message}"}
             result = agent(agent_input)
             ai_response = (
@@ -447,6 +416,10 @@ class ChatService:
                 "type": ai_msg.message_type,
             }
 
+        except PermissionError:
+            from app import db
+            db.session.rollback()
+            raise
         except Exception as e:
             logger.error(f"Error processing message: {str(e)}")
             error_msg = Message(

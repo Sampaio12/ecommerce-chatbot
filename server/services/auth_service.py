@@ -21,6 +21,8 @@ class AuthService:
     def register_user(name: str, email: str, password: str) -> Dict[str, Any]:
         """Register a new user"""
         try:
+            email = email.strip().lower()
+            name = name.strip()
             existing_user = User.query.filter_by(email=email).first()
             if existing_user:
                 return {
@@ -60,7 +62,7 @@ class AuthService:
     def login_user(email: str, password: str) -> Dict[str, Any]:
         """Authenticate user and return tokens"""
         try:
-            user = User.query.filter_by(email=email).first()
+            user = User.query.filter_by(email=email.strip().lower()).first()
 
             if not user or not user.check_password(password):
                 return {"success": False, "message": "Invalid email or password"}

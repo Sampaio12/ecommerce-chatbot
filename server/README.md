@@ -61,6 +61,36 @@ flask run --debug
 flask run
 ```
 
+## Production security configuration
+
+The API defaults to the **production** configuration unless
+`FLASK_ENV=development` is explicitly set. Production startup fails closed
+unless `SECRET_KEY` and `JWT_SECRET_KEY` are distinct secrets of at least
+32 characters and `FRONTEND_URL` contains explicit HTTPS origin(s).
+Do not reuse the example values; generate independent secrets, for example:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+Set `ADMIN_EMAILS` to a comma-separated allowlist of administrator account
+emails. Product creation, update, and deletion return 403 unless the
+authenticated account is on that allowlist. An empty allowlist disables all
+product mutation endpoints.
+
+Production does not run `db.create_all()` or seed demo products at request
+time. Apply database migrations and seed data through the documented setup
+commands. Registration requires a password of 12–128 characters. Access tokens
+expire after 15 minutes and refresh tokens after 7 days. Deactivated accounts'
+existing JWTs are rejected. Production startup also requires Google AI and
+Pinecone credentials.
+
+CORS is restricted to the origins in `FRONTEND_URL`; wildcard origins are
+not used with credential support. Cart changes derive the user identity from
+the verified JWT, validate quantities, and enforce available stock. Chat
+sessions are owner-checked, and the AI cart tool is only exposed for an
+authenticated user with the user identity bound by the server.
+
 ## API Endpoints
 
 ### Authentication

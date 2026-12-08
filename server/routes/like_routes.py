@@ -90,7 +90,8 @@ def check_like_status():
 @like_bp.route("/likes/popular", methods=["GET"])
 def get_popular_products():
     try:
-        limit = request.args.get("limit", 10, type=int)
+        limit = request.args.get("limit", 10, type=int) or 10
+        limit = max(1, min(limit, 50))
         popular_products = like_service.get_popular_products(limit)
         
         return jsonify({
