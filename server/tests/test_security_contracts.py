@@ -34,7 +34,9 @@ class SecurityContractTests(unittest.TestCase):
         self.assertIn("at least 32 characters", app)
         self.assertIn("SECRET_KEY and JWT_SECRET_KEY must be different", app)
         self.assertIn("Production CORS origins must use HTTPS", app)
-        self.assertNotIn("dev-only-secret-key", config.split("class ProductionConfig")[0])
+        production = config.split("class ProductionConfig", 1)[1]
+        self.assertNotIn("SECRET_KEY =", production)
+        self.assertNotIn("JWT_SECRET_KEY =", production)
 
     def test_cart_service_returns_structured_results_and_checks_stock(self):
         service = source("services/cart_service.py")
@@ -57,6 +59,7 @@ class SecurityContractTests(unittest.TestCase):
         config = source("config.py")
         self.assertIn("session.user_id != user_id", routes)
         self.assertIn("_valid_session_id", routes)
+        self.assertIn(r"[a-z0-9]{16,64}", routes)
         self.assertIn("MAX_CHAT_MESSAGE_LENGTH", config)
         self.assertIn("Message is too long", routes)
 
