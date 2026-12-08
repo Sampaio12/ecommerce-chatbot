@@ -11,29 +11,55 @@ from utils.logger_config import setup_logging
 
 load_dotenv()
 
-
 jwt = JWTManager()
 migrate = Migrate()
 
 
 def create_app(config_name=None):
     if config_name is None:
-        config_name = os.environ.get("FLASK_ENV", "development")
+        config_name = os.environ.get("FLASK_ENV", "development").lower()
+    if config_name not in config:
+        raise ValueError("Unsupported FLASK_ENV. Use development or production.")
 
     app = Flask(__name__)
     app.config.from_object(config[config_name])
 
+    if config_name == "production":
+        for setting in ("SECRET_KEY", "JWT_SECRET_KEY"):
+            value = app.config.get(setting)
+            if not isinstance(value, str) or len(value) < 32:
+                raise RuntimeError(f"{setting} must be configured with at least 32 characters in production.")
+        origins = app.config.get("CORS_ORIGINS", ())
+        if not origins or "*" in origins:
+            raise RuntimeError("FRONTEND_URL must contain an explicit production origin allowlist.")
+        if any(origin.startswith("http://") for origin in origins):
+            raise RuntimeError("Production CORS origins must use HTTPS.")
+
     db.init_app(app)
     jwt.init_app(app)
-
     migrate.init_app(app, db)
 
-    CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
+    CORS(
+        app,
+        resources={r"/api/*": {"origins": list(app.config["CORS_ORIGINS"])}},
+        supports_credentials=True,
+    )
     setup_logging(app)
 
     from routes import register_routes
 
     register_routes(app)
+
+    @jwt.token_in_blocklist_loader
+    def token_belongs_to_active_user(jwt_header, jwt_payload):
+        """Reject access and refresh tokens for deleted/deactivated accounts."""
+        from models.user import User
+
+        user_id = jwt_payload.get("sub")
+        if not user_id:
+            return True
+        user = db.session.get(User, user_id)
+        return user is None or not user.is_active
 
     @app.errorhandler(404)
     def not_found(error):
@@ -41,7 +67,7 @@ def create_app(config_name=None):
 
     @app.errorhandler(500)
     def internal_error(error):
-        app.logger.error(f"Internal server error: {str(error)}")
+        app.logger.error("Internal server error: %s", str(error))
         return jsonify({"success": False, "message": "Internal server error"}), 500
 
     @app.errorhandler(400)
@@ -58,37 +84,26 @@ def create_app(config_name=None):
 
     @jwt.unauthorized_loader
     def missing_token_callback(error):
-        return jsonify(
-            {"success": False, "message": "Authorization token is required"}
-        ), 401
+        return jsonify({"success": False, "message": "Authorization token is required"}), 401
 
     @app.route("/api/health", methods=["GET"])
     def health_check():
-        return jsonify(
-            {
-                "success": True,
-                "status": "healthy",
-                "message": "E-commerce Chatbot API is running",
-            }
-        ), 200
+        return jsonify({"success": True, "status": "healthy",
+                        "message": "E-commerce Chatbot API is running"}), 200
 
-    @app.before_request
-    def initialize_database():
-        """Initialize database and seed with sample data"""
-        app.before_request_funcs[None].remove(initialize_database)
-
-        try:
-            db.create_all()
-
-            from utils.database_seeder import DatabaseSeeder
-
-            seeder = DatabaseSeeder(db)
-            seeder.seed_products()
-
-            app.logger.info("Database initialized successfully")
-
-        except Exception as e:
-            app.logger.error(f"Error initializing database: {str(e)}")
+    if app.config.get("AUTO_INIT_DATABASE"):
+        @app.before_request
+        def initialize_database():
+            """Initialize and seed only in development; production uses migrations."""
+            app.before_request_funcs[None].remove(initialize_database)
+            try:
+                db.create_all()
+                from utils.database_seeder import DatabaseSeeder
+                DatabaseSeeder(db).seed_products()
+                app.logger.info("Development database initialized successfully")
+            except Exception:
+                app.logger.exception("Development database initialization failed")
+                raise
 
     return app
 
@@ -97,11 +112,9 @@ app = create_app()
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
-    debug = os.environ.get("FLASK_ENV", "development") == "development"
-    
     app.run(
         host="0.0.0.0",
         port=port,
-        debug=debug,
-        threaded=True
+        debug=bool(app.config.get("DEBUG", False)),
+        threaded=True,
     )
