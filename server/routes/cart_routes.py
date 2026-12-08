@@ -6,138 +6,67 @@ cart_bp = Blueprint("cart", __name__)
 cart_service = CartService()
 
 
+def _payload():
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else None
+
+
 @cart_bp.route("/cart/<user_id>", methods=["GET"])
 @jwt_required()
 def get_cart(user_id):
-    try:
-        current_user = get_jwt_identity()
-
-        # Users can only access their own cart
-        if current_user != user_id:
-            return jsonify({"error": "Unauthorized"}), 403
-
-        cart_items = cart_service.get_cart(user_id)
-        return jsonify(cart_items), 200
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
+    current_user = get_jwt_identity()
+    if current_user != user_id:
+        return jsonify({"success": False, "message": "Unauthorized"}), 403
+    return jsonify({"success": True, "items": cart_service.get_cart(current_user)}), 200
 
 
 @cart_bp.route("/cart/add", methods=["POST"])
 @jwt_required()
 def add_to_cart():
-    try:
-        current_user = get_jwt_identity()
-        data = request.get_json()
-        user_id = data.get("user_id")
-        product_id = data.get("product_id")
-        quantity = data.get("quantity", 1)
-
-        # Users can only add to their own cart
-        if current_user != user_id:
-            return jsonify({"error": "Unauthorized"}), 403
-
-        if not user_id or not product_id:
-            return jsonify({"error": "user_id and product_id are required"}), 400
-
-        cart_item = cart_service.add_to_cart(user_id, product_id, quantity)
-        return jsonify(
-            {
-                **cart_item.to_dict(),
-                "product": cart_item.product.to_dict()
-                if hasattr(cart_item, "product") and cart_item.product
-                else None,
-            }
-        ), 200
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
+    data = _payload()
+    if not data:
+        return jsonify({"success": False, "message": "A JSON body is required."}), 400
+    product_id = data.get("product_id")
+    quantity = data.get("quantity", 1)
+    if not isinstance(product_id, str) or not product_id.strip():
+        return jsonify({"success": False, "message": "product_id is required."}), 400
+    if not isinstance(quantity, int) or isinstance(quantity, bool) or not 1 <= quantity <= 100:
+        return jsonify({"success": False, "message": "quantity must be an integer from 1 to 100."}), 400
+    result = cart_service.add_to_cart(get_jwt_identity(), product_id, quantity)
+    return jsonify(result), 200 if result.get("success") else 400
 
 
 @cart_bp.route("/cart/remove", methods=["DELETE"])
 @jwt_required()
 def remove_from_cart():
-    try:
-        current_user = get_jwt_identity()
-        data = request.get_json()
-        user_id = data.get("user_id")
-        item_id = data.get("item_id")
-
-        # Users can only remove from their own cart
-        if current_user != user_id:
-            return jsonify({"error": "Unauthorized"}), 403
-
-        if not user_id or not item_id:
-            return jsonify({"error": "user_id and item_id are required"}), 400
-
-        success = cart_service.remove_from_cart(user_id, item_id)
-
-        if success:
-            return jsonify({"success": True, "message": "Item removed from cart"}), 200
-        else:
-            return jsonify({"success": False, "message": "Item not found"}), 404
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
+    data = _payload()
+    item_id = data.get("item_id") if data else None
+    if not isinstance(item_id, str) or not item_id:
+        return jsonify({"success": False, "message": "item_id is required."}), 400
+    result = cart_service.remove_from_cart(get_jwt_identity(), item_id)
+    status = 200 if result.get("success") else 404 if "not found" in result.get("message", "").lower() else 400
+    return jsonify(result), status
 
 
 @cart_bp.route("/cart/update", methods=["PUT"])
 @jwt_required()
 def update_cart_quantity():
-    try:
-        current_user = get_jwt_identity()
-        data = request.get_json()
-        user_id = data.get("user_id")
-        item_id = data.get("item_id")
-        quantity = data.get("quantity")
-
-        # Users can only update their own cart
-        if current_user != user_id:
-            return jsonify({"error": "Unauthorized"}), 403
-
-        if not user_id or not item_id or quantity is None:
-            return jsonify({"error": "user_id, item_id, and quantity are required"}), 400
-
-        if quantity <= 0:
-            # Remove item if quantity is 0 or negative
-            success = cart_service.remove_from_cart(user_id, item_id)
-            if success:
-                return jsonify({"success": True, "message": "Item removed from cart"}), 200
-            else:
-                return jsonify({"success": False, "message": "Item not found"}), 404
-        else:
-            cart_item = cart_service.update_cart_quantity(user_id, item_id, quantity)
-            if cart_item:
-                return jsonify(
-                    {
-                        "success": True,
-                        "message": "Cart updated",
-                        "item": cart_item.to_dict(),
-                    }
-                ), 200
-            else:
-                return jsonify({"success": False, "message": "Item not found"}), 404
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
+    data = _payload()
+    if not data:
+        return jsonify({"success": False, "message": "A JSON body is required."}), 400
+    item_id = data.get("item_id")
+    quantity = data.get("quantity")
+    if not isinstance(item_id, str) or not item_id:
+        return jsonify({"success": False, "message": "item_id is required."}), 400
+    if not isinstance(quantity, int) or isinstance(quantity, bool) or not 0 <= quantity <= 100:
+        return jsonify({"success": False, "message": "quantity must be an integer from 0 to 100."}), 400
+    result = cart_service.update_cart_quantity(get_jwt_identity(), item_id, quantity)
+    status = 200 if result.get("success") else 404 if "not found" in result.get("message", "").lower() else 400
+    return jsonify(result), status
 
 
 @cart_bp.route("/cart/clear", methods=["DELETE"])
 @jwt_required()
 def clear_cart():
-    try:
-        current_user = get_jwt_identity()
-        data = request.get_json()
-        user_id = data.get("user_id")
-
-        # Users can only clear their own cart
-        if current_user != user_id:
-            return jsonify({"error": "Unauthorized"}), 403
-
-        if not user_id:
-            return jsonify({"error": "user_id is required"}), 400
-
-        success = cart_service.clear_cart(user_id)
-
-        if success:
-            return jsonify({"success": True, "message": "Cart cleared"}), 200
-        else:
-            return jsonify({"success": False, "message": "Failed to clear cart"}), 500
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
+    result = cart_service.clear_cart(get_jwt_identity())
+    return jsonify(result), 200 if result.get("success") else 500
