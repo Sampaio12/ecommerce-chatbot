@@ -80,8 +80,10 @@ product mutation endpoints.
 
 Production does not run `db.create_all()` or seed demo products at request
 time. Apply database migrations and seed data through the documented setup
-commands. Registration requires a password of 12–128 characters. Deactivated
-accounts' existing JWTs are rejected.
+commands. Registration requires a password of 12–128 characters. Access tokens
+expire after 15 minutes and refresh tokens after 7 days. Deactivated accounts'
+existing JWTs are rejected. Production startup also requires Google AI and
+Pinecone credentials.
 
 CORS is restricted to the origins in `FRONTEND_URL`; wildcard origins are
 not used with credential support. Cart changes derive the user identity from
