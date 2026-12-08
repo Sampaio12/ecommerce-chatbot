@@ -42,8 +42,8 @@ export default function RegisterPage() {
       newErrors.email = "Please enter a valid email";
     }
 
-    if (formData.password.length < 6) {
-      newErrors.password = "Password must be at least 6 characters";
+    if (formData.password.length < 12 || formData.password.length > 128) {
+      newErrors.password = "Password must be between 12 and 128 characters";
     }
 
     if (formData.password !== formData.confirmPassword) {
@@ -142,6 +142,8 @@ export default function RegisterPage() {
                   value={formData.password}
                   onChange={handleChange}
                   required
+                  minLength={12}
+                  maxLength={128}
                 />
                 <Button
                   type="button"
