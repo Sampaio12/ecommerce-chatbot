@@ -63,6 +63,14 @@ def create_app(config_name=None):
         user = db.session.get(User, user_id)
         return user is None or not user.is_active
 
+    @app.after_request
+    def set_security_headers(response):
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        return response
+
     @app.errorhandler(404)
     def not_found(error):
         return jsonify({"success": False, "message": "Resource not found"}), 404
