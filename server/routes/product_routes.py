@@ -1,5 +1,6 @@
-from flask import Blueprint, request, jsonify
-from flask_jwt_extended import jwt_required, get_jwt_identity, jwt_required
+from flask import Blueprint, request, jsonify, current_app
+from flask_jwt_extended import jwt_required, get_jwt_identity
+from functools import wraps
 import logging
 
 from models.product import Product
@@ -9,6 +10,19 @@ from services.auth_service import AuthService
 logger = logging.getLogger(__name__)
 product_bp = Blueprint("products", __name__)
 product_service = ProductService()
+
+
+def admin_required(view):
+    """Require an authenticated account explicitly allowlisted as an admin."""
+    @wraps(view)
+    @jwt_required()
+    def wrapped(*args, **kwargs):
+        user = AuthService.get_user_by_id(get_jwt_identity())
+        allowed = current_app.config.get("ADMIN_EMAILS", frozenset())
+        if not user or user.email.strip().lower() not in allowed:
+            return jsonify({"success": False, "message": "Administrator access required"}), 403
+        return view(*args, **kwargs)
+    return wrapped
 
 
 @product_bp.route("/", methods=["GET"])
@@ -243,7 +257,7 @@ def get_product_stats():
 
 
 @product_bp.route("/", methods=["POST"])
-@jwt_required()
+@admin_required
 def create_product():
     """Create a new product (admin only)"""
     try:
@@ -278,7 +292,7 @@ def create_product():
 
 
 @product_bp.route("/<product_id>", methods=["PUT"])
-@jwt_required()
+@admin_required
 def update_product(product_id):
     """Update a product (admin only)"""
     try:
@@ -308,7 +322,7 @@ def update_product(product_id):
 
 
 @product_bp.route("/<product_id>", methods=["DELETE"])
-@jwt_required()
+@admin_required
 def delete_product(product_id):
     """Delete a product (admin only)"""
     try:
