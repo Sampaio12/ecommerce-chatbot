@@ -1,5 +1,6 @@
 import logging
 import uuid
+from datetime import datetime
 
 from app import db
 from models import Cart, Product
@@ -35,7 +36,7 @@ class CartService:
                 return {"success": False, "message": "Requested quantity exceeds available stock."}
             if cart_item:
                 cart_item.quantity = new_quantity
-                cart_item.updated_at = db.func.now()
+                cart_item.updated_at = datetime.utcnow()
             else:
                 cart_item = Cart(
                     id=str(uuid.uuid4()),
