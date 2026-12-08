@@ -12,9 +12,9 @@ class Config:
     SQLALCHEMY_TRACK_MODIFICATIONS = False
 
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(
-        seconds=int(os.environ.get("JWT_ACCESS_TOKEN_EXPIRES", 3600))
+        seconds=int(os.environ.get("JWT_ACCESS_TOKEN_EXPIRES", 900))
     )
-    JWT_REFRESH_TOKEN_EXPIRES = timedelta(days=30)
+    JWT_REFRESH_TOKEN_EXPIRES = timedelta(days=7)
 
     GOOGLE_API_KEY = os.environ.get("GOOGLE_API_KEY")
     PINECONE_API_KEY = os.environ.get("PINECONE_API_KEY")
