@@ -1,6 +1,7 @@
 import json
 import logging
 import uuid
+from collections import OrderedDict
 from typing import Any, Dict, List, Optional
 
 from flask import current_app
@@ -28,7 +29,7 @@ class ChatService:
         self.vector_service = VectorService()
         self.product_service = ProductService()
         self.cart_service = CartService()
-        self.memory_sessions = {}
+        self.memory_sessions = OrderedDict()
         self.initialized = False
 
     def initialize(self):
@@ -54,11 +55,14 @@ class ChatService:
     def get_or_create_memory(self, session_id: str) -> ConversationBufferWindowMemory:
         """Get or create memory for a chat session"""
         if session_id not in self.memory_sessions:
+            if len(self.memory_sessions) >= 500:
+                self.memory_sessions.popitem(last=False)
             self.memory_sessions[session_id] = ConversationBufferWindowMemory(
                 k=10,
                 return_messages=True,
                 memory_key="chat_history",
             )
+        self.memory_sessions.move_to_end(session_id)
         return self.memory_sessions[session_id]
 
     def create_tools(self, user_id: str = None) -> List[Tool]:
