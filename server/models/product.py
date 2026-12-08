@@ -107,7 +107,10 @@ class Product(db.Model):
         search_query=None,
         limit=50,
     ):
-        """Search products with filters"""
+        """Search products with filters and a bounded result set."""
+        if not isinstance(limit, int) or isinstance(limit, bool):
+            limit = 50
+        limit = max(1, min(limit, 100))
         query = Product.query.filter(Product.is_active == True)
 
         if category:
