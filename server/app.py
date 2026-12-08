@@ -36,6 +36,9 @@ def create_app(config_name=None):
             raise RuntimeError("FRONTEND_URL must contain an explicit production origin allowlist.")
         if any(origin.startswith("http://") for origin in origins):
             raise RuntimeError("Production CORS origins must use HTTPS.")
+        for setting in ("GOOGLE_API_KEY", "PINECONE_API_KEY"):
+            if not app.config.get(setting):
+                raise RuntimeError(f"{setting} must be configured for production AI services.")
 
     db.init_app(app)
     jwt.init_app(app)
