@@ -17,7 +17,7 @@ migrate = Migrate()
 
 def create_app(config_name=None):
     if config_name is None:
-        config_name = os.environ.get("FLASK_ENV", "development").lower()
+        config_name = os.environ.get("FLASK_ENV", "production").lower()
     if config_name not in config:
         raise ValueError("Unsupported FLASK_ENV. Use development or production.")
 
