@@ -1,7 +1,7 @@
 import logging
 import uuid
 
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, request, jsonify, current_app
 from flask_jwt_extended import jwt_required, get_jwt_identity, verify_jwt_in_request
 
 from services.chat_service import ChatService
@@ -50,7 +50,7 @@ def send_message():
         user_message = data.get("message")
         if not isinstance(user_message, str) or not user_message.strip():
             return jsonify({"success": False, "message": "Message content is required."}), 400
-        max_length = int(__import__("flask").current_app.config.get("MAX_CHAT_MESSAGE_LENGTH", 4000))
+        max_length = int(current_app.config.get("MAX_CHAT_MESSAGE_LENGTH", 4000))
         if len(user_message) > max_length:
             return jsonify({"success": False, "message": "Message is too long."}), 413
 
